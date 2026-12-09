@@ -40,8 +40,30 @@ CREATE TABLE IF NOT EXISTS Users (
     role VARCHAR(50) NOT NULL, -- "Platform Admin", "Sales", "Gym Owner", or staff job role e.g. "Front Desk"
     gym_id INT REFERENCES Gyms(id) ON DELETE SET NULL,
     is_active BOOLEAN DEFAULT true,
-    password_changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    password_changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    commission_percent NUMERIC(5, 2),
+    monthly_commission_percent NUMERIC(5, 2)
 );
+
+ALTER TABLE Users
+  ADD COLUMN IF NOT EXISTS commission_percent NUMERIC(5, 2);
+
+ALTER TABLE Users
+  ADD COLUMN IF NOT EXISTS monthly_commission_percent NUMERIC(5, 2);
+
+ALTER TABLE Users DROP CONSTRAINT IF EXISTS users_commission_percent_range;
+ALTER TABLE Users ADD CONSTRAINT users_commission_percent_range
+  CHECK (
+    commission_percent IS NULL
+    OR (commission_percent >= 0 AND commission_percent <= 100)
+  );
+
+ALTER TABLE Users DROP CONSTRAINT IF EXISTS users_monthly_commission_percent_range;
+ALTER TABLE Users ADD CONSTRAINT users_monthly_commission_percent_range
+  CHECK (
+    monthly_commission_percent IS NULL
+    OR (monthly_commission_percent >= 0 AND monthly_commission_percent <= 100)
+  );
 
 ALTER TABLE Gyms
   ADD COLUMN IF NOT EXISTS registered_by_user_id INT REFERENCES Users(id) ON DELETE SET NULL;

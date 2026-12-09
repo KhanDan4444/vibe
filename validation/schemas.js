@@ -402,11 +402,26 @@ const adminSetPasswordSchema = z.object({
   password,
 });
 
+const commissionPercent = z.coerce
+  .number()
+  .min(0, 'Commission must be between 0 and 100.')
+  .max(100, 'Commission must be between 0 and 100.')
+  .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, {
+    message: 'Use at most two decimal places.',
+  });
+
 const createSalesSchema = z.object({
   name: trimmed(200),
   phone: ethiopianPhone,
   username,
   password,
+  commission_percent: commissionPercent,
+  monthly_commission_percent: commissionPercent,
+});
+
+const updateSalesCommissionSchema = z.object({
+  commission_percent: commissionPercent,
+  monthly_commission_percent: commissionPercent,
 });
 
 const createStaffSchema = z.object({
@@ -494,6 +509,7 @@ module.exports = {
   changePasswordSchema,
   adminSetPasswordSchema,
   createSalesSchema,
+  updateSalesCommissionSchema,
   createStaffSchema,
   updateStaffSchema,
   createBranchSchema,
