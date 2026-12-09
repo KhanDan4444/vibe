@@ -37,11 +37,18 @@ CREATE TABLE IF NOT EXISTS Users (
     username VARCHAR(50) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
     phone VARCHAR(20), -- staff contact; gym owner login phone stays on Gyms
-    role VARCHAR(50) NOT NULL, -- "Platform Admin", "Gym Owner", or staff job role e.g. "Front Desk"
+    role VARCHAR(50) NOT NULL, -- "Platform Admin", "Sales", "Gym Owner", or staff job role e.g. "Front Desk"
     gym_id INT REFERENCES Gyms(id) ON DELETE SET NULL,
     is_active BOOLEAN DEFAULT true,
     password_changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE Gyms
+  ADD COLUMN IF NOT EXISTS registered_by_user_id INT REFERENCES Users(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_gyms_registered_by
+  ON Gyms (registered_by_user_id)
+  WHERE registered_by_user_id IS NOT NULL;
 
 -- 3. Create Membership Plans Table
 CREATE TABLE IF NOT EXISTS Plans (

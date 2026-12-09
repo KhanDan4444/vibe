@@ -153,7 +153,9 @@ app.use('/api/gym/branches', branchRoutes);
 app.use('/api/public', require('./routes/publicMemberPass'));
 app.use('/api/public', require('./routes/publicStationCheckIn'));
 app.use('/api/public', require('./routes/publicSupport'));
+app.use('/api/admin/sales', require('./routes/adminSales'));
 app.use('/api/admin', adminRoutes);
+app.use('/api/sales', require('./routes/sales'));
 app.use('/api/admin/saas-plans', adminSaasPlanRoutes);
 
 app.get('/', (req, res) => {

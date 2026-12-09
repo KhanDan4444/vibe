@@ -402,6 +402,13 @@ const adminSetPasswordSchema = z.object({
   password,
 });
 
+const createSalesSchema = z.object({
+  name: trimmed(200),
+  phone: ethiopianPhone,
+  username,
+  password,
+});
+
 const createStaffSchema = z.object({
   name: trimmed(200),
   email: optionalEmail,
@@ -486,6 +493,7 @@ module.exports = {
   gymSignupCompleteSchema,
   changePasswordSchema,
   adminSetPasswordSchema,
+  createSalesSchema,
   createStaffSchema,
   updateStaffSchema,
   createBranchSchema,

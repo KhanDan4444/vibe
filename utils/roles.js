@@ -3,6 +3,7 @@
  */
 const ROLES = {
   PLATFORM_ADMIN: 'Platform Admin',
+  SALES: 'Sales',
   GYM_OWNER: 'Gym Owner',
 };
 
@@ -20,6 +21,11 @@ const ALL_STAFF_ROLES = Object.freeze([...STAFF_ROLES, ...LEGACY_STAFF_ROLES]);
 /** @param {string | undefined} role */
 function isPlatformAdmin(role) {
   return role === ROLES.PLATFORM_ADMIN || role === 'Admin';
+}
+
+/** @param {string | undefined} role */
+function isSales(role) {
+  return role === ROLES.SALES;
 }
 
 /** @param {string | undefined} role */
@@ -51,6 +57,7 @@ module.exports = {
   LEGACY_STAFF_ROLES,
   ALL_STAFF_ROLES,
   isPlatformAdmin,
+  isSales,
   isGymOwner,
   isGymStaff,
   hasGymPortalAccess,
