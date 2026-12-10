@@ -424,6 +424,12 @@ const updateSalesCommissionSchema = z.object({
   monthly_commission_percent: commissionPercent,
 });
 
+const updateSalesPayoutSchema = z.object({
+  gym_id: positiveInt,
+  part: z.enum(['signup', 'renewal']),
+  status: z.enum(['pending', 'paid']),
+});
+
 const createStaffSchema = z.object({
   name: trimmed(200),
   email: optionalEmail,
@@ -510,6 +516,7 @@ module.exports = {
   adminSetPasswordSchema,
   createSalesSchema,
   updateSalesCommissionSchema,
+  updateSalesPayoutSchema,
   createStaffSchema,
   updateStaffSchema,
   createBranchSchema,

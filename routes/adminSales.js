@@ -9,7 +9,7 @@ const db = require('../config/db');
 const auth = require('../middleware/auth');
 const adminCheck = require('../middleware/adminCheck');
 const { validateBody, validateParams } = require('../middleware/validate');
-const { createSalesSchema, updateSalesCommissionSchema, idParamSchema } = require('../validation/schemas');
+const { createSalesSchema, updateSalesCommissionSchema, updateSalesPayoutSchema, idParamSchema } = require('../validation/schemas');
 const { ROLES } = require('../utils/roles');
 const { listSalesAccounts, listSalesGyms } = require('../utils/salesStats');
 
@@ -68,6 +68,50 @@ router.get('/:id', validateParams(idParamSchema), async (req, res, next) => {
       : Number(sales.monthly_commission_percent);
     const stats = await listSalesGyms(sales.id);
     res.json({ sales, ...stats });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/:id/payout', validateParams(idParamSchema), validateBody(updateSalesPayoutSchema), async (req, res, next) => {
+  const { gym_id, part, status } = req.body;
+  try {
+    const owned = await db.query(
+      `
+      SELECT g.id
+      FROM Gyms g
+      JOIN Users u ON u.id = g.registered_by_user_id AND u.role = $3
+      WHERE g.id = $1
+        AND g.registered_by_user_id = $2
+        AND g.deleted_at IS NULL
+      `,
+      [gym_id, req.params.id, ROLES.SALES]
+    );
+    if (!owned.rows[0]) {
+      return res.status(404).json({ error: 'Gym not found.' });
+    }
+    const result = await db.query(
+      `
+      UPDATE SaaSPayments
+      SET sales_payout_status = $1
+      WHERE id IN (
+        SELECT id
+        FROM (
+          SELECT id, ROW_NUMBER() OVER (ORDER BY date ASC, id ASC) AS n
+          FROM SaaSPayments
+          WHERE gym_id = $2
+        ) ranked
+        WHERE ($3 = 'signup' AND n = 1)
+           OR ($3 = 'renewal' AND n > 1)
+      )
+      RETURNING id
+      `,
+      [status, gym_id, part]
+    );
+    if (result.rowCount === 0) {
+      return res.status(400).json({ error: 'No payment to mark.' });
+    }
+    res.json({ gym_id, part, status, updated: result.rowCount });
   } catch (error) {
     next(error);
   }

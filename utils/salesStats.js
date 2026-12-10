@@ -17,7 +17,19 @@ function paymentTotalsSql(hasPeriod) {
     ), 0) AS first_in_period,
     COALESCE(SUM(amount) FILTER (
       WHERE n > 1 AND date >= $2::date AND date <= $3::date
-    ), 0) AS later_in_period`
+    ), 0) AS later_in_period,
+    MAX(sales_payout_status) FILTER (
+      WHERE n = 1 AND date >= $2::date AND date <= $3::date
+    ) AS first_payout_in_period,
+    CASE
+      WHEN COUNT(*) FILTER (
+        WHERE n > 1 AND date >= $2::date AND date <= $3::date
+      ) = 0 THEN NULL
+      WHEN BOOL_OR(sales_payout_status IS DISTINCT FROM 'paid') FILTER (
+        WHERE n > 1 AND date >= $2::date AND date <= $3::date
+      ) THEN 'pending'
+      ELSE 'paid'
+    END AS later_payout_in_period`
     : '';
   return `
   SELECT
@@ -31,18 +43,31 @@ function paymentTotalsSql(hasPeriod) {
     COALESCE(SUM(amount) FILTER (
       WHERE n > 1
         AND date_trunc('month', date) = date_trunc('month', CURRENT_DATE)
-    ), 0) AS later_this_month
+    ), 0) AS later_this_month,
+    MAX(sales_payout_status) FILTER (WHERE n = 1) AS first_payout_status,
+    CASE
+      WHEN COUNT(*) FILTER (WHERE n > 1) = 0 THEN NULL
+      WHEN BOOL_OR(sales_payout_status IS DISTINCT FROM 'paid') FILTER (WHERE n > 1) THEN 'pending'
+      ELSE 'paid'
+    END AS later_payout_status
     ${periodCols}
   FROM (
     SELECT
       gym_id,
       amount,
       date,
+      sales_payout_status,
       ROW_NUMBER() OVER (PARTITION BY gym_id ORDER BY date ASC, id ASC) AS n
     FROM SaaSPayments
   ) ranked
   GROUP BY gym_id
 `;
+}
+
+function payoutStatus(value, amount) {
+  if (Number(amount || 0) <= 0) return null;
+  if (value === 'paid' || value === 'pending') return value;
+  return null;
 }
 
 function asPercent(value) {
@@ -72,7 +97,9 @@ function salesGymSelect(hasPeriod) {
   const periodCols = hasPeriod
     ? `,
     COALESCE(pay.first_in_period, 0)::float AS first_in_period,
-    COALESCE(pay.later_in_period, 0)::float AS later_in_period`
+    COALESCE(pay.later_in_period, 0)::float AS later_in_period,
+    pay.first_payout_in_period,
+    pay.later_payout_in_period`
     : '';
   return `
   SELECT
@@ -89,7 +116,9 @@ function salesGymSelect(hasPeriod) {
     COALESCE(pay.first_amount, 0)::float AS first_payment,
     COALESCE(pay.later_amount, 0)::float AS later_payment,
     COALESCE(pay.first_this_month, 0)::float AS first_this_month,
-    COALESCE(pay.later_this_month, 0)::float AS later_this_month
+    COALESCE(pay.later_this_month, 0)::float AS later_this_month,
+    pay.first_payout_status,
+    pay.later_payout_status
     ${periodCols},
     CASE
       WHEN LOWER(g.subscription_status) IN ('expired', 'suspended') THEN 'expired'
@@ -155,9 +184,13 @@ async function listSalesGyms(salesUserId, period = null) {
     gym.monthly_commission = parts.monthlyCommission;
     gym.commission = parts.commission;
     gym.commission_this_month = monthParts.commission;
+    gym.first_payout_status = payoutStatus(gym.first_payout_status, gym.first_payment);
+    gym.later_payout_status = payoutStatus(gym.later_payout_status, gym.later_payment);
     if (hasPeriod) {
       gym.first_in_period = Number(gym.first_in_period || 0);
       gym.later_in_period = Number(gym.later_in_period || 0);
+      gym.first_payout_in_period = payoutStatus(gym.first_payout_in_period, gym.first_in_period);
+      gym.later_payout_in_period = payoutStatus(gym.later_payout_in_period, gym.later_in_period);
       const periodParts = commissionParts(
         gym.first_in_period,
         gym.later_in_period,

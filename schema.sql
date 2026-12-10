@@ -202,6 +202,11 @@ CREATE TABLE IF NOT EXISTS SaaSPayments (
 
 ALTER TABLE SaaSPayments ADD COLUMN IF NOT EXISTS coverage_start_date DATE;
 
+ALTER TABLE SaaSPayments ADD COLUMN IF NOT EXISTS sales_payout_status VARCHAR(20) NOT NULL DEFAULT 'pending';
+ALTER TABLE SaaSPayments DROP CONSTRAINT IF EXISTS saaspayments_sales_payout_status;
+ALTER TABLE SaaSPayments ADD CONSTRAINT saaspayments_sales_payout_status
+  CHECK (sales_payout_status IN ('pending', 'paid'));
+
 -- 9. Password reset tokens (forgot-password flow)
 CREATE TABLE IF NOT EXISTS PasswordResetTokens (
     id SERIAL PRIMARY KEY,
