@@ -9,7 +9,7 @@ const db = require('../config/db');
 const auth = require('../middleware/auth');
 const adminCheck = require('../middleware/adminCheck');
 const { validateBody, validateParams } = require('../middleware/validate');
-const { createSalesSchema, updateSalesCommissionSchema, updateSalesPayoutSchema, idParamSchema } = require('../validation/schemas');
+const { createSalesSchema, updateSalesCommissionSchema, updateSalesPayoutSchema, updateSalesAccountSchema, idParamSchema } = require('../validation/schemas');
 const { ROLES } = require('../utils/roles');
 const { listSalesAccounts, listSalesGyms } = require('../utils/salesStats');
 
@@ -52,7 +52,7 @@ router.get('/:id', validateParams(idParamSchema), async (req, res, next) => {
   try {
     const userResult = await db.query(
       `
-      SELECT id, name, username, phone, role, commission_percent, monthly_commission_percent
+      SELECT id, name, username, phone, role, is_active, commission_percent, monthly_commission_percent
       FROM Users
       WHERE id = $1 AND role = $2
       `,
@@ -62,6 +62,7 @@ router.get('/:id', validateParams(idParamSchema), async (req, res, next) => {
     if (!sales) {
       return res.status(404).json({ error: 'Sales account not found.' });
     }
+    sales.is_active = sales.is_active !== false;
     sales.commission_percent = sales.commission_percent == null ? null : Number(sales.commission_percent);
     sales.monthly_commission_percent = sales.monthly_commission_percent == null
       ? null
@@ -69,6 +70,46 @@ router.get('/:id', validateParams(idParamSchema), async (req, res, next) => {
     const stats = await listSalesGyms(sales.id);
     res.json({ sales, ...stats });
   } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/:id/account', validateParams(idParamSchema), validateBody(updateSalesAccountSchema), async (req, res, next) => {
+  const { name, phone, username, password: nextPassword, is_active: isActive } = req.body;
+  try {
+    const current = await db.query(
+      'SELECT id FROM Users WHERE id = $1 AND role = $2',
+      [req.params.id, ROLES.SALES]
+    );
+    if (!current.rows[0]) {
+      return res.status(404).json({ error: 'Sales account not found.' });
+    }
+    const hashed = nextPassword ? await bcrypt.hash(nextPassword, 10) : null;
+    const result = await db.query(
+      `
+      UPDATE Users
+      SET name = $1,
+          phone = $2,
+          username = $3,
+          is_active = $4,
+          password = COALESCE($5, password),
+          password_changed_at = CASE WHEN $5 IS NOT NULL THEN CURRENT_TIMESTAMP ELSE password_changed_at END
+      WHERE id = $6 AND role = $7
+      RETURNING id, name, username, phone, role, is_active, commission_percent, monthly_commission_percent
+      `,
+      [name, phone, username, isActive, hashed, req.params.id, ROLES.SALES]
+    );
+    const sales = result.rows[0];
+    sales.is_active = sales.is_active !== false;
+    sales.commission_percent = sales.commission_percent == null ? null : Number(sales.commission_percent);
+    sales.monthly_commission_percent = sales.monthly_commission_percent == null
+      ? null
+      : Number(sales.monthly_commission_percent);
+    res.json({ sales });
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(400).json({ error: 'Username is already in use.' });
+    }
     next(error);
   }
 });

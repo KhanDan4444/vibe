@@ -28,6 +28,11 @@ function isSales(role) {
   return role === ROLES.SALES;
 }
 
+function inactiveAccountError(role) {
+  if (isSales(role)) return 'This account has been suspended.';
+  return 'This account has been disabled. Contact your gym owner.';
+}
+
 /** @param {string | undefined} role */
 function isGymOwner(role) {
   return role === ROLES.GYM_OWNER;
@@ -58,6 +63,7 @@ module.exports = {
   ALL_STAFF_ROLES,
   isPlatformAdmin,
   isSales,
+  inactiveAccountError,
   isGymOwner,
   isGymStaff,
   hasGymPortalAccess,

@@ -264,6 +264,7 @@ async function listSalesAccounts() {
       u.phone,
       u.commission_percent,
       u.monthly_commission_percent,
+      u.is_active,
       COUNT(g.id)::int AS gym_count,
       COALESCE(SUM(pay.first_amount), 0)::float AS first_payment,
       COALESCE(SUM(pay.later_amount), 0)::float AS later_payment
@@ -291,6 +292,7 @@ async function listSalesAccounts() {
       ...row,
       commission_percent: commissionPercent,
       monthly_commission_percent: monthlyCommissionPercent,
+      is_active: row.is_active !== false,
       first_payment: Number(row.first_payment || 0),
       later_payment: Number(row.later_payment || 0),
       ...parts,

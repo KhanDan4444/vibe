@@ -430,6 +430,17 @@ const updateSalesPayoutSchema = z.object({
   status: z.enum(['pending', 'paid']),
 });
 
+const updateSalesAccountSchema = z.object({
+  name: trimmed(200),
+  phone: ethiopianPhone,
+  username,
+  password: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    password.optional()
+  ),
+  is_active: z.boolean(),
+});
+
 const createStaffSchema = z.object({
   name: trimmed(200),
   email: optionalEmail,
@@ -517,6 +528,7 @@ module.exports = {
   createSalesSchema,
   updateSalesCommissionSchema,
   updateSalesPayoutSchema,
+  updateSalesAccountSchema,
   createStaffSchema,
   updateStaffSchema,
   createBranchSchema,

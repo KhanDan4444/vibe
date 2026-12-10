@@ -7,6 +7,7 @@
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const { passwordChangedStamp } = require('../utils/authTokens');
+const { inactiveAccountError } = require('../utils/roles');
 const { AUTH_COOKIE } = require('../utils/authCookies');
 
 function extractToken(req) {
@@ -58,7 +59,7 @@ module.exports = async function auth(req, res, next) {
     const user = result.rows[0];
 
     if (user.is_active === false) {
-      return res.status(403).json({ error: 'This account has been disabled. Contact your gym owner.' });
+      return res.status(403).json({ error: inactiveAccountError(user.role) });
     }
     const currentPwc = passwordChangedStamp(user);
 

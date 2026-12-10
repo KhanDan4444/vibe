@@ -370,7 +370,8 @@ router.post('/login', loginLimiter, validateBody(loginSchema), async (req, res, 
     }
 
     if (user.is_active === false) {
-      return res.status(403).json({ error: 'This account has been disabled. Contact your gym owner.' });
+      const { inactiveAccountError } = require('../utils/roles');
+      return res.status(403).json({ error: inactiveAccountError(user.role) });
     }
 
     const { isGymStaff } = require('../utils/roles');
