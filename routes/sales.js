@@ -7,16 +7,28 @@ const router = express.Router();
 const db = require('../config/db');
 const auth = require('../middleware/auth');
 const salesCheck = require('../middleware/salesCheck');
-const { validateBody } = require('../middleware/validate');
+const { validateBody, validateQuery } = require('../middleware/validate');
 const { adminEnrollGymSchema } = require('../validation/schemas');
+const { salesSummaryQuerySchema } = require('../validation/querySchemas');
 const { enrollPlatformGym } = require('../utils/enrollPlatformGym');
 const { listSalesGyms } = require('../utils/salesStats');
+const { parsePeriodQuery } = require('../utils/paymentPeriodSql');
 
 router.use(auth, salesCheck);
 
-router.get('/summary', async (req, res, next) => {
+router.get('/summary', validateQuery(salesSummaryQuerySchema), async (req, res, next) => {
   try {
-    const stats = await listSalesGyms(req.user.id);
+    let period = null;
+    if (req.query.from || req.query.to) {
+      const parsed = parsePeriodQuery({ from: req.query.from, to: req.query.to });
+      if (!parsed.start || !parsed.end) {
+        return res.status(400).json({ error: 'Choose a start and an end.' });
+      }
+      period = parsed;
+    } else if (req.query.preset && req.query.preset !== 'all_time') {
+      period = parsePeriodQuery(req.query);
+    }
+    const stats = await listSalesGyms(req.user.id, period);
     res.json(stats);
   } catch (error) {
     next(error);

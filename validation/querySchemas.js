@@ -165,6 +165,15 @@ const ACTIVITY_ACTION_VALUES = [
   'staff.updated',
 ];
 
+const salesSummaryQuerySchema = z.object({
+  preset: z.preprocess(
+    emptyToUndefined,
+    z.enum(['all_time', 'today', 'this_week', 'this_month', 'last_month', 'last_30_days', 'this_year']).optional()
+  ),
+  from: isoDateQuery,
+  to: isoDateQuery,
+});
+
 const activityQuerySchema = paginationQuerySchema.extend({
   actor: z.preprocess(
     (v) => (v == null || v === '' ? 'all' : String(v).toLowerCase()),
@@ -187,4 +196,5 @@ module.exports = {
   adminGymSmsQuerySchema,
   memberSmsQuerySchema,
   activityQuerySchema,
+  salesSummaryQuerySchema,
 };

@@ -9,7 +9,17 @@ const { ROLES } = require('./roles');
 const { TRIAL_PLAN_LABEL } = require('./saasSubscription');
 const { GYM_LICENSE_DUE_SOON_DAYS } = require('./memberStatus');
 
-const PAYMENT_TOTALS = `
+function paymentTotalsSql(hasPeriod) {
+  const periodCols = hasPeriod
+    ? `,
+    COALESCE(SUM(amount) FILTER (
+      WHERE n = 1 AND date >= $2::date AND date <= $3::date
+    ), 0) AS first_in_period,
+    COALESCE(SUM(amount) FILTER (
+      WHERE n > 1 AND date >= $2::date AND date <= $3::date
+    ), 0) AS later_in_period`
+    : '';
+  return `
   SELECT
     gym_id,
     COALESCE(SUM(amount) FILTER (WHERE n = 1), 0) AS first_amount,
@@ -22,6 +32,7 @@ const PAYMENT_TOTALS = `
       WHERE n > 1
         AND date_trunc('month', date) = date_trunc('month', CURRENT_DATE)
     ), 0) AS later_this_month
+    ${periodCols}
   FROM (
     SELECT
       gym_id,
@@ -32,6 +43,7 @@ const PAYMENT_TOTALS = `
   ) ranked
   GROUP BY gym_id
 `;
+}
 
 function asPercent(value) {
   if (value == null || value === '') return null;
@@ -56,7 +68,13 @@ function commissionParts(firstAmount, laterAmount, firstPercent, monthlyPercent)
   };
 }
 
-const SALES_GYM_SELECT = `
+function salesGymSelect(hasPeriod) {
+  const periodCols = hasPeriod
+    ? `,
+    COALESCE(pay.first_in_period, 0)::float AS first_in_period,
+    COALESCE(pay.later_in_period, 0)::float AS later_in_period`
+    : '';
+  return `
   SELECT
     g.id,
     g.name,
@@ -67,10 +85,12 @@ const SALES_GYM_SELECT = `
     g.created_at,
     gs.plan AS plan_name,
     gs.end_date,
+    sp.price::float AS plan_price,
     COALESCE(pay.first_amount, 0)::float AS first_payment,
     COALESCE(pay.later_amount, 0)::float AS later_payment,
     COALESCE(pay.first_this_month, 0)::float AS first_this_month,
-    COALESCE(pay.later_this_month, 0)::float AS later_this_month,
+    COALESCE(pay.later_this_month, 0)::float AS later_this_month
+    ${periodCols},
     CASE
       WHEN LOWER(g.subscription_status) IN ('expired', 'suspended') THEN 'expired'
       WHEN LOWER(g.subscription_status) = 'active'
@@ -85,15 +105,19 @@ const SALES_GYM_SELECT = `
     END AS license_bucket
   FROM Gyms g
   LEFT JOIN GymSubscriptions gs ON gs.gym_id = g.id
-  LEFT JOIN (${PAYMENT_TOTALS}) pay ON pay.gym_id = g.id
+  LEFT JOIN SaaSPlans sp ON sp.id = gs.saas_plan_id
+  LEFT JOIN (${paymentTotalsSql(hasPeriod)}) pay ON pay.gym_id = g.id
   WHERE g.registered_by_user_id = $1
     AND g.deleted_at IS NULL
   ORDER BY g.created_at DESC, g.name ASC
 `;
+}
 
-async function listSalesGyms(salesUserId) {
+async function listSalesGyms(salesUserId, period = null) {
+  const hasPeriod = Boolean(period?.start && period?.end);
+  const params = hasPeriod ? [salesUserId, period.start, period.end] : [salesUserId];
   const [result, rateResult] = await Promise.all([
-    db.query(SALES_GYM_SELECT, [salesUserId]),
+    db.query(salesGymSelect(hasPeriod), params),
     db.query(
       'SELECT commission_percent, monthly_commission_percent FROM Users WHERE id = $1',
       [salesUserId]
@@ -107,6 +131,9 @@ async function listSalesGyms(salesUserId) {
   let laterPayment = 0;
   let firstPaymentThisMonth = 0;
   let laterPaymentThisMonth = 0;
+  let nextRenewal = 0;
+  let periodFirstPayment = 0;
+  let periodLaterPayment = 0;
   for (const gym of gyms) {
     gym.first_payment = Number(gym.first_payment || 0);
     gym.later_payment = Number(gym.later_payment || 0);
@@ -128,6 +155,27 @@ async function listSalesGyms(salesUserId) {
     gym.monthly_commission = parts.monthlyCommission;
     gym.commission = parts.commission;
     gym.commission_this_month = monthParts.commission;
+    if (hasPeriod) {
+      gym.first_in_period = Number(gym.first_in_period || 0);
+      gym.later_in_period = Number(gym.later_in_period || 0);
+      const periodParts = commissionParts(
+        gym.first_in_period,
+        gym.later_in_period,
+        commissionPercent,
+        monthlyCommissionPercent
+      );
+      gym.first_commission_in_period = periodParts.firstCommission;
+      gym.monthly_commission_in_period = periodParts.monthlyCommission;
+      gym.commission_in_period = periodParts.commission;
+      periodFirstPayment += gym.first_in_period;
+      periodLaterPayment += gym.later_in_period;
+    }
+    const planPrice = gym.plan_price == null ? null : Number(gym.plan_price);
+    gym.plan_price = planPrice;
+    gym.next_renewal = gym.license_bucket === 'trial' || planPrice == null || monthlyCommissionPercent == null
+      ? null
+      : commissionShare(planPrice, monthlyCommissionPercent);
+    if (gym.next_renewal != null) nextRenewal += gym.next_renewal;
     firstPayment += gym.first_payment;
     laterPayment += gym.later_payment;
     firstPaymentThisMonth += gym.first_this_month;
@@ -144,6 +192,9 @@ async function listSalesGyms(salesUserId) {
     commissionPercent,
     monthlyCommissionPercent
   );
+  const periodParts = hasPeriod
+    ? commissionParts(periodFirstPayment, periodLaterPayment, commissionPercent, monthlyCommissionPercent)
+    : null;
   return {
     gymCount: gyms.length,
     firstPayment,
@@ -158,6 +209,13 @@ async function listSalesGyms(salesUserId) {
     commissionThisMonth: monthParts.commission,
     firstCommissionThisMonth: monthParts.firstCommission,
     monthlyCommissionThisMonth: monthParts.monthlyCommission,
+    nextRenewal: Math.round(nextRenewal * 100) / 100,
+    period: hasPeriod ? { start: period.start, end: period.end } : null,
+    periodFirstPayment: periodParts ? periodFirstPayment : null,
+    periodLaterPayment: periodParts ? periodLaterPayment : null,
+    periodFirstCommission: periodParts ? periodParts.firstCommission : null,
+    periodMonthlyCommission: periodParts ? periodParts.monthlyCommission : null,
+    periodCommission: periodParts ? periodParts.commission : null,
     counts,
     gyms,
   };
@@ -180,7 +238,7 @@ async function listSalesAccounts() {
     LEFT JOIN Gyms g
       ON g.registered_by_user_id = u.id
      AND g.deleted_at IS NULL
-    LEFT JOIN (${PAYMENT_TOTALS}) pay ON pay.gym_id = g.id
+    LEFT JOIN (${paymentTotalsSql(false)}) pay ON pay.gym_id = g.id
     WHERE u.role = $1
     GROUP BY u.id
     ORDER BY u.name ASC
