@@ -430,6 +430,23 @@ const updateSalesPayoutSchema = z.object({
   status: z.enum(['pending', 'paid']),
 });
 
+const gymIdParamSchema = z.object({
+  gymId: z.coerce.number().int().positive(),
+});
+
+const salesGymParamsSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  gymId: z.coerce.number().int().positive(),
+});
+
+const salesGymPaymentParamsSchema = salesGymParamsSchema.extend({
+  paymentId: z.coerce.number().int().positive(),
+});
+
+const updateSalesPaymentStatusSchema = z.object({
+  status: z.enum(['pending', 'paid']),
+});
+
 const updateSalesAccountSchema = z.object({
   name: trimmed(200),
   phone: ethiopianPhone,
@@ -529,6 +546,10 @@ module.exports = {
   updateSalesCommissionSchema,
   updateSalesPayoutSchema,
   updateSalesAccountSchema,
+  gymIdParamSchema,
+  salesGymParamsSchema,
+  salesGymPaymentParamsSchema,
+  updateSalesPaymentStatusSchema,
   createStaffSchema,
   updateStaffSchema,
   createBranchSchema,

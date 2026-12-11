@@ -300,8 +300,59 @@ async function listSalesAccounts() {
   });
 }
 
+async function listSalesGymPayments(salesUserId, gymId) {
+  const gymResult = await db.query(
+    `
+    SELECT g.id, g.name, g.city, g.owner_name,
+           u.commission_percent, u.monthly_commission_percent
+    FROM Gyms g
+    JOIN Users u ON u.id = g.registered_by_user_id AND u.role = $3
+    WHERE g.id = $1
+      AND g.registered_by_user_id = $2
+      AND g.deleted_at IS NULL
+    `,
+    [gymId, salesUserId, ROLES.SALES]
+  );
+  const gym = gymResult.rows[0];
+  if (!gym) return null;
+  const firstPercent = asPercent(gym.commission_percent);
+  const monthlyPercent = asPercent(gym.monthly_commission_percent);
+  const payments = await db.query(
+    `
+    SELECT id, amount::float AS amount, date, sales_payout_status
+    FROM SaaSPayments
+    WHERE gym_id = $1
+    ORDER BY date ASC, id ASC
+    `,
+    [gymId]
+  );
+  return {
+    gym: {
+      id: gym.id,
+      name: gym.name,
+      city: gym.city,
+      owner_name: gym.owner_name,
+    },
+    payments: payments.rows.map((row, index) => {
+      const signup = index === 0;
+      const percent = signup ? firstPercent : monthlyPercent;
+      const cut = commissionShare(row.amount, percent);
+      return {
+        id: row.id,
+        date: row.date,
+        amount: Number(row.amount),
+        kind: signup ? 'signup' : 'renewal',
+        percent,
+        cut,
+        payout_status: payoutStatus(row.sales_payout_status, cut),
+      };
+    }),
+  };
+}
+
 module.exports = {
   listSalesGyms,
   listSalesAccounts,
+  listSalesGymPayments,
   commissionShare,
 };

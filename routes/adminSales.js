@@ -9,9 +9,9 @@ const db = require('../config/db');
 const auth = require('../middleware/auth');
 const adminCheck = require('../middleware/adminCheck');
 const { validateBody, validateParams } = require('../middleware/validate');
-const { createSalesSchema, updateSalesCommissionSchema, updateSalesPayoutSchema, updateSalesAccountSchema, idParamSchema } = require('../validation/schemas');
+const { createSalesSchema, updateSalesCommissionSchema, updateSalesPayoutSchema, updateSalesAccountSchema, updateSalesPaymentStatusSchema, idParamSchema, salesGymParamsSchema, salesGymPaymentParamsSchema } = require('../validation/schemas');
 const { ROLES } = require('../utils/roles');
-const { listSalesAccounts, listSalesGyms } = require('../utils/salesStats');
+const { listSalesAccounts, listSalesGyms, listSalesGymPayments } = require('../utils/salesStats');
 
 router.use(auth, adminCheck);
 
@@ -113,6 +113,43 @@ router.patch('/:id/account', validateParams(idParamSchema), validateBody(updateS
     next(error);
   }
 });
+
+router.get('/:id/gyms/:gymId/payments', validateParams(salesGymParamsSchema), async (req, res, next) => {
+  try {
+    const history = await listSalesGymPayments(req.params.id, req.params.gymId);
+    if (!history) return res.status(404).json({ error: 'Gym not found.' });
+    res.json(history);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch(
+  '/:id/gyms/:gymId/payments/:paymentId',
+  validateParams(salesGymPaymentParamsSchema),
+  validateBody(updateSalesPaymentStatusSchema),
+  async (req, res, next) => {
+    try {
+      const history = await listSalesGymPayments(req.params.id, req.params.gymId);
+      if (!history) return res.status(404).json({ error: 'Gym not found.' });
+      const result = await db.query(
+        `
+        UPDATE SaaSPayments
+        SET sales_payout_status = $1
+        WHERE id = $2 AND gym_id = $3
+        RETURNING id
+        `,
+        [req.body.status, req.params.paymentId, req.params.gymId]
+      );
+      if (result.rowCount === 0) {
+        return res.status(404).json({ error: 'Payment not found.' });
+      }
+      res.json({ id: result.rows[0].id, status: req.body.status });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 router.patch('/:id/payout', validateParams(idParamSchema), validateBody(updateSalesPayoutSchema), async (req, res, next) => {
   const { gym_id, part, status } = req.body;

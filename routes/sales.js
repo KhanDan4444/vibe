@@ -7,11 +7,11 @@ const router = express.Router();
 const db = require('../config/db');
 const auth = require('../middleware/auth');
 const salesCheck = require('../middleware/salesCheck');
-const { validateBody, validateQuery } = require('../middleware/validate');
-const { adminEnrollGymSchema } = require('../validation/schemas');
+const { validateBody, validateParams, validateQuery } = require('../middleware/validate');
+const { adminEnrollGymSchema, gymIdParamSchema } = require('../validation/schemas');
 const { salesSummaryQuerySchema } = require('../validation/querySchemas');
 const { enrollPlatformGym } = require('../utils/enrollPlatformGym');
-const { listSalesGyms } = require('../utils/salesStats');
+const { listSalesGyms, listSalesGymPayments } = require('../utils/salesStats');
 const { parsePeriodQuery } = require('../utils/paymentPeriodSql');
 
 router.use(auth, salesCheck);
@@ -46,6 +46,16 @@ router.get('/saas-plans', async (req, res, next) => {
       `
     );
     res.json({ plans: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/gyms/:gymId/payments', validateParams(gymIdParamSchema), async (req, res, next) => {
+  try {
+    const history = await listSalesGymPayments(req.user.id, req.params.gymId);
+    if (!history) return res.status(404).json({ error: 'Gym not found.' });
+    res.json(history);
   } catch (error) {
     next(error);
   }
